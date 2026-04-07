@@ -138,6 +138,7 @@ impl TransactionStatusService {
                     token_balances,
                     costs,
                     transaction_indexes,
+                    first_seen_at,
                 },
                 work_id,
             )) => {
@@ -218,6 +219,7 @@ impl TransactionStatusService {
                             is_vote,
                             &transaction_status_meta,
                             &transaction,
+                            first_seen_at.clone(),
                         );
                     }
 
@@ -367,7 +369,10 @@ pub(crate) mod tests {
             token_balances::TransactionTokenBalancesSet, TransactionStatusMeta,
             TransactionTokenBalance,
         },
-        std::sync::{atomic::AtomicBool, Arc},
+        std::{
+            sync::{atomic::AtomicBool, Arc},
+            time::Instant,
+        },
     };
 
     #[derive(Eq, Hash, PartialEq)]
@@ -404,6 +409,7 @@ pub(crate) mod tests {
             _is_vote: bool,
             transaction_status_meta: &TransactionStatusMeta,
             transaction: &VersionedTransaction,
+            _first_seen_at: Option<Instant>,
         ) {
             self.notifications.insert(
                 TestNotifierKey {
@@ -515,6 +521,7 @@ pub(crate) mod tests {
             token_balances,
             costs: vec![Some(123)],
             transaction_indexes: vec![transaction_index],
+            first_seen_at: None,
         };
 
         let test_notifier = Arc::new(TestTransactionNotifier::new());
@@ -623,6 +630,7 @@ pub(crate) mod tests {
             token_balances,
             costs: vec![Some(123), Some(456)],
             transaction_indexes: vec![transaction_index1, transaction_index2],
+            first_seen_at: None,
         };
 
         let test_notifier = Arc::new(TestTransactionNotifier::new());

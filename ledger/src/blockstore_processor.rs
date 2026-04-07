@@ -80,6 +80,7 @@ use {qualifier_attr::qualifiers, solana_runtime::bank::HashOverrides};
 pub struct TransactionBatchWithIndexes<'a, 'b, Tx: SVMMessage> {
     pub batch: TransactionBatch<'a, 'b, Tx>,
     pub transaction_indexes: Vec<usize>,
+    pub first_seen_at: Option<Instant>,
 }
 
 // `TransactionBatchWithIndexes` but without the `Drop` that prevents
@@ -88,11 +89,13 @@ pub struct LockedTransactionsWithIndexes<Tx: SVMMessage> {
     lock_results: Vec<Result<()>>,
     transactions: Vec<RuntimeTransaction<Tx>>,
     starting_index: usize,
+    first_seen_at: Option<Instant>,
 }
 
 struct ReplayEntry {
     entry: EntryType<RuntimeTransaction<SanitizedTransaction>>,
     starting_index: usize,
+    first_seen_at: Option<Instant>,
 }
 
 fn first_err(results: &[Result<()>]) -> Result<()> {
@@ -161,6 +164,7 @@ pub fn execute_batch<'a>(
     let TransactionBatchWithIndexes {
         batch,
         transaction_indexes,
+        first_seen_at,
     } = batch;
 
     // extra_pre_commit_callback allows for reuse of this function between the
@@ -302,6 +306,7 @@ pub fn execute_batch<'a>(
             token_balances,
             tx_costs,
             transaction_indexes.into_owned(),
+            first_seen_at.clone(),
         );
     }
 
@@ -517,6 +522,7 @@ fn schedule_batches_for_execution(
         lock_results,
         transactions,
         starting_index,
+        ..
     } in locked_entries
     {
         // unlock before sending to scheduler.
@@ -555,6 +561,7 @@ fn execute_batches(
                  lock_results,
                  transactions,
                  starting_index,
+                 first_seen_at,
              }| {
                 let ending_index = starting_index + transactions.len();
                 TransactionBatchWithIndexes {
@@ -564,6 +571,7 @@ fn execute_batches(
                         OwnedOrBorrowed::Owned(transactions),
                     ),
                     transaction_indexes: (starting_index..ending_index).collect(),
+                    first_seen_at,
                 }
             },
         )
@@ -622,6 +630,7 @@ pub fn process_entries_for_tests(
         ReplayEntry {
             entry,
             starting_index,
+            first_seen_at: None,
         }
     })
     .collect();
@@ -659,6 +668,7 @@ fn process_entries(
     for ReplayEntry {
         entry,
         starting_index,
+        first_seen_at,
     } in entries
     {
         match entry {
@@ -687,6 +697,7 @@ fn process_entries(
                 queue_batches_with_lock_retry(
                     bank,
                     starting_index,
+                    first_seen_at,
                     transactions,
                     &mut batches,
                     |batches| {
@@ -730,6 +741,7 @@ fn process_entries(
 fn queue_batches_with_lock_retry(
     bank: &Bank,
     starting_index: usize,
+    first_seen_at: Option<Instant>,
     transactions: Vec<RuntimeTransaction<SanitizedTransaction>>,
     batches: &mut Vec<LockedTransactionsWithIndexes<SanitizedTransaction>>,
     mut process_batches: impl FnMut(
@@ -744,6 +756,7 @@ fn queue_batches_with_lock_retry(
             lock_results,
             transactions,
             starting_index,
+            first_seen_at: first_seen_at.clone(),
         });
         return Ok(());
     }
@@ -768,6 +781,7 @@ fn queue_batches_with_lock_retry(
                 lock_results,
                 transactions,
                 starting_index,
+                first_seen_at,
             });
             Ok(())
         }
@@ -1558,6 +1572,7 @@ fn confirm_slot_entries(
     };
 
     let slot = bank.slot();
+    let first_seen_at = Instant::now();
     let (entries, num_shreds, slot_full) = slot_entries_load_result;
     let num_entries = entries.len();
     let mut entry_tx_starting_indexes = Vec::with_capacity(num_entries);
@@ -1669,6 +1684,7 @@ fn confirm_slot_entries(
         .map(|(entry, tx_starting_index)| ReplayEntry {
             entry,
             starting_index: tx_starting_index,
+            first_seen_at: Some(first_seen_at.clone()),
         })
         .collect();
     let process_result = process_entries(
@@ -2269,6 +2285,7 @@ pub struct TransactionStatusBatch {
     pub token_balances: TransactionTokenBalancesSet,
     pub costs: Vec<Option<u64>>,
     pub transaction_indexes: Vec<usize>,
+    pub first_seen_at: Option<Instant>,
 }
 
 #[derive(Clone, Debug)]
@@ -2287,6 +2304,7 @@ impl TransactionStatusSender {
         token_balances: TransactionTokenBalancesSet,
         costs: Vec<Option<u64>>,
         transaction_indexes: Vec<usize>,
+        first_seen_at: Option<Instant>,
     ) {
         let work_sequence = self
             .dependency_tracker
@@ -2302,6 +2320,7 @@ impl TransactionStatusSender {
                 token_balances,
                 costs,
                 transaction_indexes,
+                first_seen_at,
             },
             work_sequence,
         ))) {
@@ -5116,6 +5135,7 @@ pub mod tests {
             lock_results: bank.try_lock_accounts(&txs),
             transactions: txs,
             starting_index: 0,
+            first_seen_at: None,
         };
 
         let replay_tx_thread_pool = create_thread_pool(1);
@@ -5212,6 +5232,7 @@ pub mod tests {
         let batch = TransactionBatchWithIndexes {
             batch,
             transaction_indexes: vec![],
+            first_seen_at: None,
         };
         let prioritization_fee_cache = PrioritizationFeeCache::default();
         let mut timing = ExecuteTimings::default();

@@ -184,6 +184,7 @@ impl Committer {
                 token_balances,
                 tx_costs,
                 batch_transaction_indexes,
+                None,
             );
         }
     }

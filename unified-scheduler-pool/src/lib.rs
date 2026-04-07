@@ -1104,6 +1104,7 @@ impl TaskHandler for DefaultTaskHandler {
         let batch_with_indexes = TransactionBatchWithIndexes {
             batch,
             transaction_indexes,
+            first_seen_at: None,
         };
 
         let pre_commit_callback = match scheduling_context.mode() {

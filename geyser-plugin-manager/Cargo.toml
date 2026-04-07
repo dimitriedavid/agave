@@ -19,6 +19,7 @@ agave-unstable-api = []
 agave-geyser-plugin-interface = { workspace = true }
 bs58 = { workspace = true }
 crossbeam-channel = { workspace = true }
+histogram = { workspace = true }
 json5 = { workspace = true }
 jsonrpc-core = { workspace = true }
 libloading = { workspace = true }

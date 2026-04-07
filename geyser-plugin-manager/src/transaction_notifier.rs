@@ -1,6 +1,9 @@
 /// Module responsible for notifying plugins of transactions
 use {
-    crate::geyser_plugin_manager::GeyserPluginManager,
+    crate::{
+        geyser_plugin_manager::GeyserPluginManager,
+        transaction_notification_metrics::TransactionNotificationMetrics,
+    },
     agave_geyser_plugin_interface::geyser_plugin_interface::{
         ReplicaTransactionInfoV3, ReplicaTransactionInfoVersions,
     },
@@ -13,7 +16,10 @@ use {
     solana_signature::Signature,
     solana_transaction::versioned::VersionedTransaction,
     solana_transaction_status::TransactionStatusMeta,
-    std::sync::{Arc, RwLock},
+    std::{
+        sync::{Arc, RwLock},
+        time::Instant,
+    },
 };
 
 /// This implementation of TransactionNotifier is passed to the rpc's TransactionStatusService
@@ -22,6 +28,7 @@ use {
 /// plugin enabled with transaction notification managed by the GeyserPluginManager.
 pub(crate) struct TransactionNotifierImpl {
     plugin_manager: Arc<RwLock<GeyserPluginManager>>,
+    metrics: Arc<TransactionNotificationMetrics>,
 }
 
 impl TransactionNotifier for TransactionNotifierImpl {
@@ -34,6 +41,7 @@ impl TransactionNotifier for TransactionNotifierImpl {
         is_vote: bool,
         transaction_status_meta: &TransactionStatusMeta,
         transaction: &VersionedTransaction,
+        first_seen_at: Option<Instant>,
     ) {
         let mut measure = Measure::start("geyser-plugin-notify_plugins_of_transaction_info");
         let transaction_log_info = Self::build_replica_transaction_info(
@@ -55,6 +63,10 @@ impl TransactionNotifier for TransactionNotifierImpl {
             if !plugin.transaction_notifications_enabled() {
                 continue;
             }
+            let latency_us = first_seen_at
+                .as_ref()
+                .map(|first_seen_at| first_seen_at.elapsed().as_micros() as u64);
+            self.metrics.record(slot, plugin.name(), latency_us);
             match plugin.notify_transaction(
                 ReplicaTransactionInfoVersions::V0_0_3(&transaction_log_info),
                 slot,
@@ -85,8 +97,14 @@ impl TransactionNotifier for TransactionNotifierImpl {
 }
 
 impl TransactionNotifierImpl {
-    pub fn new(plugin_manager: Arc<RwLock<GeyserPluginManager>>) -> Self {
-        Self { plugin_manager }
+    pub fn new(
+        plugin_manager: Arc<RwLock<GeyserPluginManager>>,
+        metrics: Arc<TransactionNotificationMetrics>,
+    ) -> Self {
+        Self {
+            plugin_manager,
+            metrics,
+        }
     }
 
     fn build_replica_transaction_info<'a>(

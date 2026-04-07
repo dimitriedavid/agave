@@ -1,7 +1,10 @@
 use {
-    solana_clock::Slot, solana_hash::Hash, solana_signature::Signature,
+    solana_clock::Slot,
+    solana_hash::Hash,
+    solana_signature::Signature,
     solana_transaction::versioned::VersionedTransaction,
-    solana_transaction_status::TransactionStatusMeta, std::sync::Arc,
+    solana_transaction_status::TransactionStatusMeta,
+    std::{sync::Arc, time::Instant},
 };
 
 pub trait TransactionNotifier {
@@ -14,6 +17,7 @@ pub trait TransactionNotifier {
         is_vote: bool,
         transaction_status_meta: &TransactionStatusMeta,
         transaction: &VersionedTransaction,
+        first_seen_at: Option<Instant>,
     );
 }
 

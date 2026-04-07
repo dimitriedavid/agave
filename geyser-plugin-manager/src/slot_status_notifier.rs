@@ -1,5 +1,8 @@
 use {
-    crate::geyser_plugin_manager::GeyserPluginManager,
+    crate::{
+        geyser_plugin_manager::GeyserPluginManager,
+        transaction_notification_metrics::TransactionNotificationMetrics,
+    },
     agave_geyser_plugin_interface::geyser_plugin_interface::SlotStatus,
     log::*,
     solana_clock::Slot,
@@ -11,6 +14,7 @@ use {
 
 pub struct SlotStatusNotifierImpl {
     plugin_manager: Arc<RwLock<GeyserPluginManager>>,
+    transaction_metrics: Option<Arc<TransactionNotificationMetrics>>,
 }
 
 impl SlotStatusNotifierInterface for SlotStatusNotifierImpl {
@@ -44,11 +48,26 @@ impl SlotStatusNotifierInterface for SlotStatusNotifierImpl {
 }
 
 impl SlotStatusNotifierImpl {
-    pub fn new(plugin_manager: Arc<RwLock<GeyserPluginManager>>) -> Self {
-        Self { plugin_manager }
+    pub(crate) fn new(
+        plugin_manager: Arc<RwLock<GeyserPluginManager>>,
+        transaction_metrics: Option<Arc<TransactionNotificationMetrics>>,
+    ) -> Self {
+        Self {
+            plugin_manager,
+            transaction_metrics,
+        }
     }
 
     pub fn notify_slot_status(&self, slot: Slot, parent: Option<Slot>, slot_status: SlotStatus) {
+        if matches!(
+            &slot_status,
+            SlotStatus::Processed | SlotStatus::Rooted | SlotStatus::Dead(_)
+        ) {
+            if let Some(transaction_metrics) = self.transaction_metrics.as_ref() {
+                transaction_metrics.report_and_remove(slot);
+            }
+        }
+
         let plugin_manager = self.plugin_manager.read().unwrap();
         if plugin_manager.plugins.is_empty() {
             return;

@@ -7,6 +7,7 @@ use {
         geyser_plugin_manager::{GeyserPluginManager, GeyserPluginManagerRequest},
         slot_status_notifier::SlotStatusNotifierImpl,
         slot_status_observer::SlotStatusObserver,
+        transaction_notification_metrics::TransactionNotificationMetrics,
         transaction_notifier::TransactionNotifierImpl,
     },
     crossbeam_channel::Receiver,
@@ -94,6 +95,8 @@ impl GeyserPluginService {
         let entry_notifications_enabled =
             plugin_manager.entry_notifications_enabled() || geyser_plugin_always_enabled;
         let plugin_manager = Arc::new(RwLock::new(plugin_manager));
+        let transaction_notification_metrics = transaction_notifications_enabled
+            .then(|| Arc::new(TransactionNotificationMetrics::default()));
 
         let accounts_update_notifier: Option<AccountsUpdateNotifier> =
             if account_data_notifications_enabled {
@@ -108,7 +111,10 @@ impl GeyserPluginService {
 
         let transaction_notifier: Option<TransactionNotifierArc> =
             if transaction_notifications_enabled {
-                let transaction_notifier = TransactionNotifierImpl::new(plugin_manager.clone());
+                let transaction_notifier = TransactionNotifierImpl::new(
+                    plugin_manager.clone(),
+                    transaction_notification_metrics.clone().unwrap(),
+                );
                 Some(Arc::new(transaction_notifier))
             } else {
                 None
@@ -129,7 +135,10 @@ impl GeyserPluginService {
             || transaction_notifications_enabled
             || entry_notifications_enabled
         {
-            let slot_status_notifier = SlotStatusNotifierImpl::new(plugin_manager.clone());
+            let slot_status_notifier = SlotStatusNotifierImpl::new(
+                plugin_manager.clone(),
+                transaction_notification_metrics.clone(),
+            );
             let slot_status_notifier = Arc::new(RwLock::new(slot_status_notifier));
             (
                 Some(SlotStatusObserver::new(

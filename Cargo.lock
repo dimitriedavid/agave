@@ -8889,6 +8889,7 @@ dependencies = [
  "agave-geyser-plugin-interface",
  "bs58",
  "crossbeam-channel",
+ "histogram",
  "json5",
  "jsonrpc-core",
  "libloading",
